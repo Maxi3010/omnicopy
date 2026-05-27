@@ -1,16 +1,56 @@
-from datetime import datetime
-from random import randint
-from urllib import request
-from fastapi import FastAPI, HTTPException, Request
-from typing import Any
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pydantic import BaseModel
+from typing_extensions import Annotated
+from fastapi import Depends, FastAPI, HTTPException, Response
+from typing import Generic, TypeVar
 
-app = FastAPI(root_path="/api/v1")
+from sqlmodel import Field, SQLModel, Session, create_engine, select
+
+class Campaign(SQLModel, table=True):
+    campaign_id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(index=True)
+    due_date: datetime | None = Field(default=None, index=True)
+    created_at: datetime = Field(default_factory = lambda: datetime.now(timezone.utc), nullable = True, index= True)
+
+class CampaignCreate(SQLModel):
+    name: str
+    due_date: datetime | None = None
+
+sqlite_file_name = "database.db"
+sqlite_url = f"sqlite:///{sqlite_file_name}"
+
+connect_args = {"check_same_thread": False}
+engine = create_engine(sqlite_url, connect_args=connect_args)
+
+def create_db_and_tables():
+    SQLModel.metadata.create_all(engine)
+    
+def get_session():
+    with Session(engine) as session:
+        yield session
+
+SessionDep = Annotated[Session, Depends(get_session)]
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    create_db_and_tables()
+    with Session(engine) as session:
+        if not session.exec(select(Campaign)).first():
+            session.add_all([
+               Campaign(name="Summer Launch", due_date=datetime.now(timezone.utc)), 
+               Campaign(name="Black Friday", due_date=datetime.now(timezone.utc))
+            ])
+            session.commit()
+    yield
+
+app = FastAPI(root_path="/api/v1", lifespan=lifespan)
 
 @app.get("/")
 async def root():
     return {"message": "Hello World"}
 
-data = [
+'''data = [
     {
         "campaign_id": 1,
         "name": "Summmer Launch",
@@ -23,7 +63,7 @@ data = [
         "due_date": datetime.now(),
         "created_at": datetime.now()
     }
-]
+]'''
 
 """
 Campaings
@@ -41,7 +81,54 @@ pieces
 -created_at
 """
 
-@app.get("/campaings")
+T = TypeVar("T")
+
+class ApiResponse(BaseModel, Generic[T]):
+    data: T
+
+@app.get("/campaigns", response_model=ApiResponse[list[Campaign]])
+async def read_campaigns(session: SessionDep):
+    data = session.exec(select(Campaign)).all()
+    return {"data": data}
+
+
+@app.get("/campaigns/{id}", response_model=ApiResponse[Campaign])
+async def read_campaign(id: int, session: SessionDep):
+    data = session.get(Campaign, id)
+    if not data:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    return { "data": data }
+
+@app.post("/campaigns", status_code=201, response_model=ApiResponse[Campaign])
+async def create_campaign(campaign: CampaignCreate, session: SessionDep):
+    db_campaign = Campaign.model_validate(campaign)
+    session.add(db_campaign)
+    session.commit()
+    session.refresh(db_campaign)
+    return {"data": db_campaign}
+
+@app.put("/campaigns/{id}", response_model=ApiResponse[Campaign])
+async def update_campaign(id: int, campaign: CampaignCreate, session: SessionDep):
+    data = session.get(Campaign, id)
+    if not data:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    data.name = campaign.name
+    data.due_date = campaign.due_date
+    session.add(data)
+    session.commit()
+    session.refresh(data)
+    return {"data": data}
+
+@app.delete("/campaigns/{id}", status_code=204)
+async def delete_campaign(id: int, session: SessionDep):
+    data = session.get(Campaign, id)
+    if not data:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    session.delete(data)
+    session.commit()
+    return Response(status_code=204)
+
+'''@app.get("/campaings")
 async def read_campaings():
     return {"campaings": "data"}
 
@@ -52,7 +139,7 @@ async def read_campaing(id: int):
             return {"campaing": campaign}
     raise HTTPException(status_code = 404, detail="Campaing not found")
 
-@app.post("/campaings")
+@app.post("/campaings", status_code=201)
 async def create_campaing(body: dict[str, Any]):
 
     new : Any = {
@@ -64,3 +151,29 @@ async def create_campaing(body: dict[str, Any]):
 
     data.append(new)
     return {"campaing": new}
+
+@app.put("/campaigns/{id}")
+async def update_campaign(id: int, body: dict[str, Any]):
+
+    for index, campaign in enumerate(data):
+        if campaign.get("campaign_id") == id:
+
+            updated: Any = {
+            "campaign_id": id,
+            "name": body.get("name"),
+            "due_date": body.get("due_date"),
+            "created_at": campaign.get("created_at")
+        }
+        
+        data[index] = updated
+        return {"campaing": updated}
+    raise HTTPException(status_code = 404, detail="Campaing not found")
+        
+@app.delete("/campaigns/{id}")
+async def delete_campaign(id: int):
+
+    for index, campaign in enumerate(data):
+        if campaign.get("campaign_id") == id:
+            data.pop(index)
+            return Response(status_code=204)
+    raise HTTPException(status_code = 404, detail="Campaing not found")'''
