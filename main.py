@@ -1,8 +1,9 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+import os
 from pydantic import BaseModel
 from typing_extensions import Annotated
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
 from typing import Generic, TypeVar
 
 from sqlmodel import Field, SQLModel, Session, create_engine, select
@@ -17,11 +18,17 @@ class CampaignCreate(SQLModel):
     name: str
     due_date: datetime | None = None
 
-sqlite_file_name = "database.db"
-sqlite_url = f"sqlite:///{sqlite_file_name}"
+class CampaignUpdate(SQLModel):
+    name: str | None = None
+    due_date: datetime | None = None
 
-connect_args = {"check_same_thread": False}
-engine = create_engine(sqlite_url, connect_args=connect_args)
+database_url = os.getenv("DATABASE_URL")
+if not database_url:
+    sqlite_file_name = os.getenv("SQLITE_FILE_NAME", "database.db")
+    database_url = f"sqlite:///{sqlite_file_name}"
+
+connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
+engine = create_engine(database_url, connect_args=connect_args)
 
 def create_db_and_tables():
     SQLModel.metadata.create_all(engine)
@@ -44,62 +51,32 @@ async def lifespan(app: FastAPI):
             session.commit()
     yield
 
-app = FastAPI(root_path="/api/v1", lifespan=lifespan)
+app = FastAPI(lifespan=lifespan)
+router = APIRouter(prefix="/api/v1")
 
-@app.get("/")
+@router.get("/")
 async def root():
     return {"message": "Hello World"}
-
-'''data = [
-    {
-        "campaign_id": 1,
-        "name": "Summmer Launch",
-        "due_date": datetime.now(),
-        "created_at": datetime.now()
-    },
-    {
-        "campaign_id": 2,
-        "name": "Black Friday",
-        "due_date": datetime.now(),
-        "created_at": datetime.now()
-    }
-]'''
-
-"""
-Campaings
--campiagn_id
--name
--due_date
--created_at
-
-pieces
--piece_id
--campaign_id
--name
--content
--content_type
--created_at
-"""
 
 T = TypeVar("T")
 
 class ApiResponse(BaseModel, Generic[T]):
     data: T
 
-@app.get("/campaigns", response_model=ApiResponse[list[Campaign]])
+@router.get("/campaigns", response_model=ApiResponse[list[Campaign]])
 async def read_campaigns(session: SessionDep):
     data = session.exec(select(Campaign)).all()
     return {"data": data}
 
 
-@app.get("/campaigns/{id}", response_model=ApiResponse[Campaign])
+@router.get("/campaigns/{id}", response_model=ApiResponse[Campaign])
 async def read_campaign(id: int, session: SessionDep):
     data = session.get(Campaign, id)
     if not data:
         raise HTTPException(status_code=404, detail="Campaign not found")
     return { "data": data }
 
-@app.post("/campaigns", status_code=201, response_model=ApiResponse[Campaign])
+@router.post("/campaigns", status_code=201, response_model=ApiResponse[Campaign])
 async def create_campaign(campaign: CampaignCreate, session: SessionDep):
     db_campaign = Campaign.model_validate(campaign)
     session.add(db_campaign)
@@ -107,19 +84,19 @@ async def create_campaign(campaign: CampaignCreate, session: SessionDep):
     session.refresh(db_campaign)
     return {"data": db_campaign}
 
-@app.put("/campaigns/{id}", response_model=ApiResponse[Campaign])
-async def update_campaign(id: int, campaign: CampaignCreate, session: SessionDep):
+@router.patch("/campaigns/{id}", response_model=ApiResponse[Campaign])
+async def update_campaign(id: int, campaign: CampaignUpdate, session: SessionDep):
     data = session.get(Campaign, id)
     if not data:
         raise HTTPException(status_code=404, detail="Campaign not found")
-    data.name = campaign.name
-    data.due_date = campaign.due_date
+    for key, value in campaign.model_dump(exclude_unset=True).items():
+        setattr(data, key, value)
     session.add(data)
     session.commit()
     session.refresh(data)
     return {"data": data}
 
-@app.delete("/campaigns/{id}", status_code=204)
+@router.delete("/campaigns/{id}", status_code=204)
 async def delete_campaign(id: int, session: SessionDep):
     data = session.get(Campaign, id)
     if not data:
@@ -128,52 +105,4 @@ async def delete_campaign(id: int, session: SessionDep):
     session.commit()
     return Response(status_code=204)
 
-'''@app.get("/campaings")
-async def read_campaings():
-    return {"campaings": "data"}
-
-@app.get("/campaings/{id}")
-async def read_campaing(id: int):
-    for campaign in data:
-        if campaign.get("campaign_id") == id:
-            return {"campaing": campaign}
-    raise HTTPException(status_code = 404, detail="Campaing not found")
-
-@app.post("/campaings", status_code=201)
-async def create_campaing(body: dict[str, Any]):
-
-    new : Any = {
-        "campaign_id": randint(100,1000),
-        "name": body.get("name"),
-        "due_date": body.get("due_date"),
-        "created_at": datetime.now()
-    }
-
-    data.append(new)
-    return {"campaing": new}
-
-@app.put("/campaigns/{id}")
-async def update_campaign(id: int, body: dict[str, Any]):
-
-    for index, campaign in enumerate(data):
-        if campaign.get("campaign_id") == id:
-
-            updated: Any = {
-            "campaign_id": id,
-            "name": body.get("name"),
-            "due_date": body.get("due_date"),
-            "created_at": campaign.get("created_at")
-        }
-        
-        data[index] = updated
-        return {"campaing": updated}
-    raise HTTPException(status_code = 404, detail="Campaing not found")
-        
-@app.delete("/campaigns/{id}")
-async def delete_campaign(id: int):
-
-    for index, campaign in enumerate(data):
-        if campaign.get("campaign_id") == id:
-            data.pop(index)
-            return Response(status_code=204)
-    raise HTTPException(status_code = 404, detail="Campaing not found")'''
+app.include_router(router)
