@@ -25,6 +25,7 @@ Omnicopy is a small FastAPI backend for managing marketing campaigns. It exposes
 .
 |-- main.py              # FastAPI app, routes, models, database setup
 |-- requirements.txt     # Python dependencies
+|-- tests/               # API smoke tests
 |-- README.md            # Project documentation
 `-- .gitignore           # Local files ignored by Git
 ```
@@ -77,6 +78,16 @@ Interactive documentation:
 ```text
 http://127.0.0.1:8000/docs
 ```
+
+## Tests
+
+Run the smoke tests with:
+
+```bash
+pytest
+```
+
+The tests use FastAPI's `TestClient` to check the root endpoint and the campaign CRUD flow.
 
 ## Configuration
 
@@ -140,6 +151,7 @@ curl http://127.0.0.1:8000/api/v1/campaigns
 
 - `database.db` is ignored by Git because it is local runtime state.
 - `__pycache__` and Python bytecode files are ignored.
+- `requirements.txt` lists the direct runtime and test dependencies for the project.
 - The app seeds two example campaigns on startup when the campaign table is empty.
 
 ## License
