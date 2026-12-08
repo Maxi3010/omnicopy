@@ -1,5 +1,7 @@
 # Omnicopy
 
+**English** · [Deutsch](README.de.md)
+
 Omnicopy is a small FastAPI backend for managing marketing campaigns. It exposes a versioned REST API, persists data with SQLModel, and uses SQLite by default for local development.
 
 ## Features
@@ -25,7 +27,8 @@ Omnicopy is a small FastAPI backend for managing marketing campaigns. It exposes
 .
 |-- main.py              # FastAPI app, routes, models, database setup
 |-- requirements.txt     # Python dependencies
-|-- README.md            # Project documentation
+|-- README.md            # Documentation (English)
+|-- README.de.md         # Documentation (German)
 `-- .gitignore           # Local files ignored by Git
 ```
 
